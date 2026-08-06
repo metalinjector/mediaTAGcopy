@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# рабочие файлы
+*.mp3
+*.bak
+.idea/
+.vscode/
+.DS_Store
