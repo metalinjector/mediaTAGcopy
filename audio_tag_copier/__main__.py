@@ -1,4 +1,4 @@
-"""Запуск: python -m mp3_tag_copier"""
+"""Запуск: python -m audio_tag_copier"""
 
 from .gui import main
 

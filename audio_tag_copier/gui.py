@@ -14,6 +14,7 @@ from typing import Callable, Optional
 import customtkinter as ctk
 
 from .core import (
+    SUPPORTED_SUFFIXES,
     Action,
     CopyMode,
     CopyPlan,
@@ -46,7 +47,7 @@ except Exception:  # pragma: no cover — библиотека не устано
     DND_FILES = None
 
 
-APP_TITLE = "MP3 Tag Copier"
+APP_TITLE = "Audio Tag Copier"
 SOURCE_ACCENT = ("#2563eb", "#3b82f6")
 TARGET_ACCENT = ("#15803d", "#22c55e")
 MUTED = ("gray45", "gray60")
@@ -59,11 +60,20 @@ ACTION_STYLE = {
     Action.ADD: ("+", "#16a34a"),
     Action.REPLACE: ("~", "#d97706"),
     Action.REMOVE: ("-", "#dc2626"),
+    Action.UNSUPPORTED: ("!", "#9333ea"),
     Action.SKIP: ("=", "#8a8a8a"),
     Action.KEEP: ("=", "#8a8a8a"),
 }
 
-FILE_TYPES = [("MP3-файлы", "*.mp3"), ("Все файлы", "*.*")]
+_ALL_AUDIO = " ".join(f"*{suffix}" for suffix in SUPPORTED_SUFFIXES)
+FILE_TYPES = [
+    ("Аудиофайлы", _ALL_AUDIO),
+    ("MP3", "*.mp3"),
+    ("FLAC", "*.flac"),
+    ("M4A / MP4", "*.m4a *.mp4 *.m4b"),
+    ("APE (Monkey's Audio)", "*.ape"),
+    ("Все файлы", "*.*"),
+]
 
 
 def clear_image(label: ctk.CTkLabel) -> None:
@@ -291,8 +301,8 @@ class FilePanel(ctk.CTkFrame):
     @staticmethod
     def _hint_text() -> str:
         if DND_AVAILABLE:
-            return "Перетащите MP3-файл сюда\nили нажмите «Обзор…»"
-        return "Нажмите «Обзор…»,\nчтобы выбрать MP3-файл"
+            return "Перетащите аудиофайл сюда\nили нажмите «Обзор…»"
+        return "Нажмите «Обзор…»,\nчтобы выбрать аудиофайл"
 
     # -- drag & drop ------------------------------------------------------
     def _register_dnd(self) -> None:
@@ -316,7 +326,7 @@ class FilePanel(ctk.CTkFrame):
 
     # -- загрузка ---------------------------------------------------------
     def browse(self) -> None:
-        path = ctk.filedialog.askopenfilename(title="Выберите MP3-файл", filetypes=FILE_TYPES)
+        path = ctk.filedialog.askopenfilename(title="Выберите аудиофайл", filetypes=FILE_TYPES)
         if path:
             self.load(path)
 
@@ -369,13 +379,11 @@ class FilePanel(ctk.CTkFrame):
         )
         self.path_label.configure(text=str(data.path.parent))
 
-        info = []
+        info = [data.format_name]
         if data.audio is not None:
             info.append(data.audio.describe())
-        else:
-            info.append("формат не распознан (это точно MP3?)")
         info.append(f"{data.path.stat().st_size / 1024 / 1024:.1f} МБ")
-        info.append(f"тегов: {data.frame_count}" if data.frame_count else "тегов нет")
+        info.append(f"тегов: {data.tag_count}" if data.tag_count else "тегов нет")
         self.info_label.configure(text=" · ".join(info))
 
         self._render_cover(data)
@@ -405,16 +413,16 @@ class FilePanel(ctk.CTkFrame):
 
     def _render_tags(self, data: FileTags) -> None:
         self._clear_tag_list()
-        if not data.frames:
+        if not data.tags:
             ctk.CTkLabel(
                 self.tag_list,
-                text="В файле нет ID3-тегов",
+                text="В файле нет тегов",
                 text_color=MUTED,
                 font=ctk.CTkFont(size=12),
             ).grid(row=0, column=0, pady=12)
             return
-        for row, frame in enumerate(data.frames):
-            TagRow(self.tag_list, frame.label, frame.value).grid(row=row, column=0, sticky="ew", padx=4)
+        for row, tag in enumerate(data.tags):
+            TagRow(self.tag_list, tag.label, tag.value).grid(row=row, column=0, sticky="ew", padx=4)
 
 
 # --------------------------------------------------------------------------
@@ -433,7 +441,7 @@ class TagCopierApp(_Root):
         ctk.set_appearance_mode("system")
         ctk.set_default_color_theme("blue")
 
-        self.title(f"{APP_TITLE} — копирование ID3-тегов между MP3")
+        self.title(f"{APP_TITLE} — копирование тегов между аудиофайлами")
         self.geometry("1220x940")
         self.minsize(1040, 700)
 
@@ -459,7 +467,7 @@ class TagCopierApp(_Root):
         ctk.CTkLabel(titles, text=APP_TITLE, anchor="w", font=ctk.CTkFont(size=22, weight="bold")).pack(anchor="w")
         ctk.CTkLabel(
             titles,
-            text="Копирование ID3-тегов и обложки из одного MP3 в другой",
+            text="Копирование тегов и обложки между MP3, FLAC, M4A и APE",
             anchor="w",
             text_color=MUTED,
             font=ctk.CTkFont(size=12),
@@ -484,7 +492,7 @@ class TagCopierApp(_Root):
             panels,
             number="1",
             title="Источник тегов",
-            subtitle="Файл, ИЗ которого копируем (например 01.mp3)",
+            subtitle="Файл, ИЗ которого копируем (MP3, FLAC, M4A, APE)",
             accent=SOURCE_ACCENT,
             on_change=self._refresh_plan,
         )
@@ -498,7 +506,7 @@ class TagCopierApp(_Root):
             panels,
             number="2",
             title="Приёмник тегов",
-            subtitle="Файл, В который записываем (например 02.mp3)",
+            subtitle="Файл, В который записываем (MP3, FLAC, M4A, APE)",
             accent=TARGET_ACCENT,
             on_change=self._refresh_plan,
         )
@@ -549,9 +557,10 @@ class TagCopierApp(_Root):
         )
         self.purge_checkbox.pack(side="left", padx=(0, 18))
 
-        ctk.CTkLabel(extras, text="Версия тегов:", text_color=MUTED, font=ctk.CTkFont(size=12)).pack(
-            side="left", padx=(0, 6)
+        self.version_label = ctk.CTkLabel(
+            extras, text="Версия ID3:", text_color=MUTED, font=ctk.CTkFont(size=12)
         )
+        self.version_label.pack(side="left", padx=(0, 6))
         self.version_menu = ctk.CTkOptionMenu(
             extras, values=[ID3_V23, ID3_V24], width=190, font=ctk.CTkFont(size=12)
         )
@@ -635,6 +644,16 @@ class TagCopierApp(_Root):
         if refresh:
             self._refresh_plan()
 
+    def _update_version_menu(self) -> None:
+        """Версия ID3 имеет смысл, только когда приёмник — MP3."""
+        target = self.target_panel.data
+        is_mp3 = target is not None and target.backend.id == "id3"
+        state = "normal" if is_mp3 else "disabled"
+        self.version_menu.configure(state=state)
+        self.version_label.configure(
+            text="Версия ID3:" if is_mp3 else "Версия ID3 (только для MP3):"
+        )
+
     def _current_plan(self) -> Optional[CopyPlan]:
         source, target = self.source_panel.data, self.target_panel.data
         if source is None or target is None:
@@ -650,6 +669,7 @@ class TagCopierApp(_Root):
 
     def _refresh_plan(self) -> None:
         source, target = self.source_panel.data, self.target_panel.data
+        self._update_version_menu()
 
         if source is None or target is None:
             missing = []
@@ -672,7 +692,8 @@ class TagCopierApp(_Root):
         lines: list[tuple[str, Optional[Action]]] = []
         for item in plan.items:
             symbol, _color = ACTION_STYLE[item.action]
-            value = item.source_value if item.action in (Action.ADD, Action.REPLACE) else item.target_value
+            shows_source = item.action in (Action.ADD, Action.REPLACE, Action.UNSUPPORTED)
+            value = item.source_value if shows_source else item.target_value
             line = f" {symbol}  {item.label:<28} {value}"
             if item.action is Action.REPLACE and item.target_value:
                 line += f"    (было: {item.target_value})"
@@ -687,7 +708,17 @@ class TagCopierApp(_Root):
             f"Удалить: {len(plan.to_remove)}   "
             f"Без изменений: {len(plan.by_action(Action.SKIP)) + len(plan.by_action(Action.KEEP))}"
         )
-        lines = [(summary, None), ("-" * 96, None)] + lines
+        if plan.unsupported:
+            summary += f"   Не переносится: {len(plan.unsupported)}"
+
+        header: list[tuple[str, Optional[Action]]] = [(summary, None)]
+        if plan.cross_format:
+            header.append((
+                f"Разные форматы: {source.format_name} -> {target.format_name}. "
+                "Переносятся стандартные поля, обложка и пользовательские теги.",
+                None,
+            ))
+        lines = header + [("-" * 110, None)] + lines
         self._write_preview(lines)
 
         self.copy_button.configure(state="normal" if plan.changes else "disabled")
@@ -705,11 +736,19 @@ class TagCopierApp(_Root):
 
         mode_text = "всё с заменой" if self.mode is CopyMode.REPLACE_ALL else "только отсутствующие"
         message = (
-            f"Файл-приёмник:\n{target.path.name}\n\n"
+            f"Файл-приёмник:\n{target.path.name}  ({target.format_name})\n\n"
             f"Режим: {mode_text}\n"
             f"Добавить тегов: {len(plan.to_add)}\n"
             f"Перезаписать тегов: {len(plan.to_replace)}\n"
-            f"Удалить тегов: {len(plan.to_remove)}\n\n"
+            f"Удалить тегов: {len(plan.to_remove)}\n"
+        )
+        if plan.unsupported:
+            message += (
+                f"Не переносится (теги формата {source.format_name}): "
+                f"{len(plan.unsupported)}\n"
+            )
+        message += (
+            "\n"
             f"{'Будет создана резервная копия .bak' if self.backup_var.get() else 'Резервная копия НЕ создаётся'}"
         )
         if not MessageDialog.show(self, "Подтверждение", message, icon="?", question=True):
