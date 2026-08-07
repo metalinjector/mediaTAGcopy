@@ -168,29 +168,28 @@ class MessageDialog(ctk.CTkToplevel):
 
 
 class TagRow(ctk.CTkFrame):
-    """Одна строка «название тега — значение» в списке тегов."""
+    """Карточка одного тега: жирное название — значение."""
 
     def __init__(self, master, label: str, value: str):
-        super().__init__(master, fg_color="transparent")
+        super().__init__(master, fg_color=("gray90", "gray15"), corner_radius=8)
         self.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(
             self,
             text=label,
-            width=132,
             anchor="w",
             justify="left",
             text_color=MUTED,
-            font=ctk.CTkFont(size=11),
-            wraplength=130,
-        ).grid(row=0, column=0, sticky="nw", padx=(2, 8), pady=3)
+            font=ctk.CTkFont(size=11, weight="bold"),
+            wraplength=150,
+        ).grid(row=0, column=0, sticky="nw", padx=(10, 0), pady=7)
         ctk.CTkLabel(
             self,
             text=value or "—",
             anchor="w",
             justify="left",
-            wraplength=260,
+            wraplength=320,
             font=ctk.CTkFont(size=12),
-        ).grid(row=0, column=1, sticky="nw", pady=3)
+        ).grid(row=0, column=1, sticky="nw", padx=(10, 10), pady=7)
 
 
 class FilePanel(ctk.CTkFrame):
@@ -287,9 +286,19 @@ class FilePanel(ctk.CTkFrame):
             border_width=1, text_color=("gray20", "gray85"), command=self.clear,
         ).pack(side="left")
 
+        tags_header = ctk.CTkFrame(self, fg_color="transparent")
+        tags_header.grid(row=2, column=0, sticky="ew", padx=18, pady=(6, 2))
+        tags_header.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
-            self, text="Теги файла", anchor="w", font=ctk.CTkFont(size=12, weight="bold")
-        ).grid(row=2, column=0, sticky="ew", padx=18, pady=(6, 2))
+            tags_header, text="Теги файла", anchor="w",
+            font=ctk.CTkFont(size=12, weight="bold"),
+        ).grid(row=0, column=0, sticky="w")
+        self.tag_count_label = ctk.CTkLabel(
+            tags_header, text="0", width=28, height=20, corner_radius=10,
+            fg_color=("gray75", "gray28"), text_color=MUTED,
+            font=ctk.CTkFont(size=10, weight="bold"),
+        )
+        self.tag_count_label.grid(row=0, column=1, sticky="e", padx=(8, 0))
         self.tag_list = ctk.CTkScrollableFrame(self, fg_color=SUBCARD, corner_radius=10, height=190)
         self.tag_list.grid(row=3, column=0, sticky="nsew", padx=16, pady=(0, 14))
         self.tag_list.grid_columnconfigure(0, weight=1)
@@ -366,7 +375,11 @@ class FilePanel(ctk.CTkFrame):
         self._cover_image = None
         clear_image(self.cover_label)
         self.cover_label.configure(text="нет\nобложки")
-        ctk.CTkLabel(self.tag_list, text="—", text_color=MUTED).grid(row=0, column=0, pady=10)
+        self.tag_count_label.configure(text="0")
+        ctk.CTkLabel(
+            self.tag_list, text="тегов нет", text_color=MUTED,
+            font=ctk.CTkFont(size=12), anchor="w",
+        ).grid(row=0, column=0, pady=14, padx=14, sticky="w")
 
     def _render_file(self) -> None:
         data = self.data
@@ -413,16 +426,18 @@ class FilePanel(ctk.CTkFrame):
 
     def _render_tags(self, data: FileTags) -> None:
         self._clear_tag_list()
-        if not data.tags:
+        count = len(data.tags)
+        self.tag_count_label.configure(text=str(count))
+        if not count:
             ctk.CTkLabel(
-                self.tag_list,
-                text="В файле нет тегов",
-                text_color=MUTED,
-                font=ctk.CTkFont(size=12),
-            ).grid(row=0, column=0, pady=12)
+                self.tag_list, text="В файле нет тегов", text_color=MUTED,
+                font=ctk.CTkFont(size=12), anchor="w",
+            ).grid(row=0, column=0, pady=14, padx=14, sticky="w")
             return
         for row, tag in enumerate(data.tags):
-            TagRow(self.tag_list, tag.label, tag.value).grid(row=row, column=0, sticky="ew", padx=4)
+            TagRow(
+                self.tag_list, tag.label, tag.value
+            ).grid(row=row, column=0, sticky="ew", padx=2, pady=(2, 5))
 
 
 # --------------------------------------------------------------------------

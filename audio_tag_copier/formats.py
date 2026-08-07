@@ -201,7 +201,7 @@ def picture_key(index: int) -> str:
 
 
 def field_label(item: TagItem) -> str:
-    """Человекочитаемое название тега вместе с его «родным» именем в файле."""
+    """Человекочитаемое название тега (без технических имён файлового формата)."""
     key = item.key
     if key.startswith("PICTURE"):
         suffix = key.split(":", 1)[1] if ":" in key else ""
@@ -210,12 +210,10 @@ def field_label(item: TagItem) -> str:
         return f"Пользовательский тег ({item.name or key[2:]})"
     if key.startswith("~"):
         native = key.split(":", 1)[1]
-        base = ID3_NATIVE_LABELS.get(native.split(":", 1)[0], native.split(":", 1)[0])
-        return f"{base} [{native.split(':', 1)[0]}]"
+        frame = native.split(":", 1)[0]
+        return ID3_NATIVE_LABELS.get(frame, frame)
     spec = FIELD_BY_KEY.get(key)
-    label = spec.label if spec else key
-    slot = item.slot.rsplit(":", 1)[-1] if item.slot else ""
-    return f"{label} [{slot}]" if slot else label
+    return spec.label if spec else key
 
 
 def describe_item(item: TagItem, limit: int = 160) -> str:
