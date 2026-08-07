@@ -260,9 +260,9 @@ def _clean(values) -> tuple[str, ...]:
 
 
 def _join_number(number: str, total: str) -> str:
-    """«4» + «11» → «4/11»."""
+    """«4» + «11» → «4/11». Ноль в общем количестве означает «не указано»."""
     number, total = number.strip(), total.strip()
-    if number and total and "/" not in number:
+    if number and total not in ("", "0") and "/" not in number:
         return f"{number}/{total}"
     return number
 

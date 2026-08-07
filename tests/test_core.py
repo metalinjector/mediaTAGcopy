@@ -300,6 +300,23 @@ class CrossFormatTestCase(BaseCase):
         copy_tags(source, target, CopyMode.REPLACE_ALL, make_backup=False)
         self.assertEqual(load_file(target).items["X:ОЦЕНКА"].values, ("отличная",))
 
+    def test_track_without_total(self):
+        """Номер трека без общего количества не должен превращаться в «3/0»."""
+        from mutagen.mp4 import MP4
+
+        source = make_file(self.dir, "01", "m4a")
+        audio = MP4(source)
+        audio["\xa9nam"] = ["Трек"]
+        audio["trkn"] = [(3, 0)]
+        audio.save()
+        self.assertEqual(load_file(source).items["TRACKNUMBER"].values, ("3",))
+
+        for fmt in ("mp3", "flac", "ape"):
+            with self.subTest(target=fmt):
+                target = make_file(self.dir, f"02-{fmt}", fmt)
+                copy_tags(source, target, CopyMode.REPLACE_ALL, make_backup=False)
+                self.assertEqual(read_tags(target, fmt)["track"], "3")
+
     def test_mp4_specific_values_are_converted(self):
         from mutagen.mp4 import MP4
 
