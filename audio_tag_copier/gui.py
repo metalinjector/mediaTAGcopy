@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import sys
+import tkinter
 from io import BytesIO
 from pathlib import Path
 from typing import Callable, Optional
@@ -167,29 +168,46 @@ class MessageDialog(ctk.CTkToplevel):
         return dialog.result
 
 
-class TagRow(ctk.CTkFrame):
-    """Карточка одного тега: жирное название — значение."""
+class TagRow(tkinter.Frame):
+    """Одна строка тега: жирное название | разделитель | значение.
+
+    Использует tkinter.Frame (не CTkFrame) — высота определяется контентом,
+    а не дефолтными 200px внутреннего canvas у CTkFrame.
+    """
+
+    LABEL_WIDTH = 150
+    SEP_COLOR = "gray65"  # виден на светлом и тёмном фоне
 
     def __init__(self, master, label: str, value: str):
-        super().__init__(master, fg_color=("gray90", "gray15"), corner_radius=8)
-        self.grid_columnconfigure(1, weight=1)
+        bg = ctk.ThemeManager.theme["CTkFrame"]["fg_color"][
+            0 if ctk.get_appearance_mode() == "Light" else 1
+        ]
+        super().__init__(master, bg=bg, highlightthickness=0)
+        self.grid_columnconfigure(2, weight=1)
         ctk.CTkLabel(
             self,
             text=label,
+            width=self.LABEL_WIDTH,
             anchor="w",
             justify="left",
             text_color=MUTED,
             font=ctk.CTkFont(size=11, weight="bold"),
-            wraplength=150,
-        ).grid(row=0, column=0, sticky="nw", padx=(10, 0), pady=7)
+            wraplength=self.LABEL_WIDTH - 6,
+        ).grid(row=0, column=0, sticky="w", padx=(10, 0), pady=(6, 6))
+        tkinter.Frame(
+            self,
+            width=2,
+            bg=self.SEP_COLOR,
+            highlightthickness=0,
+        ).grid(row=0, column=1, sticky="ns", padx=(8, 10), pady=2)
         ctk.CTkLabel(
             self,
             text=value or "—",
             anchor="w",
             justify="left",
-            wraplength=320,
+            wraplength=300,
             font=ctk.CTkFont(size=12),
-        ).grid(row=0, column=1, sticky="nw", padx=(10, 10), pady=7)
+        ).grid(row=0, column=2, sticky="w", padx=(0, 10), pady=(6, 6))
 
 
 class FilePanel(ctk.CTkFrame):
@@ -437,7 +455,13 @@ class FilePanel(ctk.CTkFrame):
         for row, tag in enumerate(data.tags):
             TagRow(
                 self.tag_list, tag.label, tag.value
-            ).grid(row=row, column=0, sticky="ew", padx=2, pady=(2, 5))
+            ).grid(row=row * 2, column=0, sticky="ew", padx=2)
+            if row < count - 1:
+                tkinter.Frame(
+                    self.tag_list, height=1,
+                    bg=TagRow.SEP_COLOR,
+                    highlightthickness=0,
+                ).grid(row=row * 2 + 1, column=0, sticky="ew", padx=12)
 
 
 # --------------------------------------------------------------------------
