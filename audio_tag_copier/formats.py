@@ -685,6 +685,15 @@ class Mp4Backend(Backend):
                 result.append(str(entry))
         return tuple(part for part in result if part)
 
+    def _cover(self, cover) -> MP4Cover:
+        """Обложка приёмника остаётся как была, новая — по её реальным байтам."""
+        if isinstance(cover, MP4Cover):
+            return cover
+        return MP4Cover(
+            cover.data,
+            imageformat=self.COVER_FORMATS.get(guess_mime(cover.data), MP4Cover.FORMAT_JPEG),
+        )
+
     def _value(self, atom: str, item: TagItem, options: WriteOptions):
         if options.same_format and item.native is not None and not item.is_picture:
             return copy.deepcopy(item.native)
@@ -706,7 +715,14 @@ class Mp4Backend(Backend):
     def write(self, path, items, remove_keys, options) -> None:
         audio = self._open(path)
         current = self._items(audio)
-        covers = {key: item.picture for key, item in current.items() if item.is_picture}
+        # У обложек приёмника, которые мы не трогаем, сохраняем исходный объект
+        # mutagen — так не теряется их пометка формата (в covr бывает не только
+        # JPEG и PNG, а пересобрать такую обложку мы не смогли бы).
+        covers: dict[str, object] = {
+            key: item.native if isinstance(item.native, MP4Cover) else item.picture
+            for key, item in current.items()
+            if item.is_picture
+        }
 
         cover_changed = False
         for key in remove_keys:
@@ -747,13 +763,8 @@ class Mp4Backend(Backend):
 
         if cover_changed:
             if covers:
-                audio.tags["covr"] = [
-                    MP4Cover(
-                        picture.data,
-                        imageformat=self.COVER_FORMATS[guess_mime(picture.data)],
-                    )
-                    for _key, picture in sorted(covers.items(), key=lambda pair: (len(pair[0]), pair[0]))
-                ]
+                order = sorted(covers.items(), key=lambda pair: (len(pair[0]), pair[0]))
+                audio.tags["covr"] = [self._cover(cover) for _key, cover in order]
             else:
                 audio.tags.pop("covr", None)
 

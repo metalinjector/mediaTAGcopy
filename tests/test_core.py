@@ -387,6 +387,34 @@ class CrossFormatTestCase(BaseCase):
         self.assertEqual(result.unsupported, 1)
         self.assertNotIn("covr", MP4(target).tags)
 
+    def test_mp4_keeps_untouched_cover_of_unknown_format(self):
+        """Чужую обложку приёмника, которую мы не трогаем, нельзя ни потерять, ни перепометить."""
+        from mutagen.id3 import APIC, ID3
+        from mutagen.mp4 import MP4, MP4Cover
+
+        source = make_file(self.dir, "01", "mp3")
+        tags = ID3()
+        tags.add(APIC(encoding=3, mime="image/png", type=3, desc="Cover", data=COVER_SOURCE))
+        tags.save(source)
+
+        target = make_file(self.dir, "02", "m4a")
+        audio = MP4(target)
+        audio.add_tags()
+        exotic = b"BM" + b"\x00" * 40  # BMP: в covr такое бывает, а пересобрать мы не умеем
+        audio["covr"] = [
+            MP4Cover(b"\xff\xd8\xff" + b"\x00" * 40, imageformat=MP4Cover.FORMAT_JPEG),
+            MP4Cover(exotic, imageformat=MP4Cover.FORMAT_JPEG),
+        ]
+        audio.save()
+
+        copy_tags(source, target, CopyMode.REPLACE_ALL, make_backup=False)
+
+        covers = MP4(target)["covr"]
+        self.assertEqual(bytes(covers[0]), COVER_SOURCE)                     # первую заменили
+        self.assertEqual(bytes(covers[1]), exotic)                           # вторую сохранили
+        self.assertEqual(covers[0].imageformat, MP4Cover.FORMAT_PNG)         # по реальным байтам
+        self.assertEqual(covers[1].imageformat, MP4Cover.FORMAT_JPEG)        # пометка не изменилась
+
     def test_mp4_marks_non_numeric_bpm_as_unsupported(self):
         from mutagen.flac import FLAC
         from mutagen.mp4 import MP4
