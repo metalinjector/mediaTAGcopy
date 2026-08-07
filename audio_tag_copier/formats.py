@@ -350,6 +350,8 @@ class Id3Backend(Backend):
                 # штатным считаем фрейм без описания, остальные — теги формата
                 if not getattr(frame, "desc", ""):
                     key = ID3_TO_KEY.get(frame_id)
+                    if key in items:
+                        key = None
             elif frame_id == "TXXX":
                 key = f"X:{str(frame.desc).upper()}"
             else:
@@ -567,11 +569,12 @@ class FlacBackend(Backend):
             if not is_valid_vorbis_key(name):
                 continue  # Vorbis допускает только ASCII-имена без «=»
             values = list(item.values)
-            if item.key in self.TOTAL_FIELDS:
-                number, total = _split_number(values[0])
-                values[0] = str(number)
-                if total:
-                    audio.tags[self.TOTAL_FIELDS[item.key][0]] = [str(total)]
+            if item.key in self.TOTAL_FIELDS and "/" in values[0]:
+                number, _, total = values[0].partition("/")
+                if number.strip().isdigit() and total.strip().isdigit():
+                    values[0] = number.strip()
+                    if int(total):
+                        audio.tags[self.TOTAL_FIELDS[item.key][0]] = [total.strip()]
             audio.tags[name] = values
 
         audio.clear_pictures()
@@ -604,6 +607,15 @@ class Mp4Backend(Backend):
     def supports(self, item: TagItem, options: WriteOptions) -> bool:
         if not super().supports(item, options):
             return False
+        if item.picture is not None:
+            data = item.picture.data
+            return data.startswith(b"\xff\xd8\xff") or data.startswith(b"\x89PNG\r\n\x1a\n")
+        if item.key == "BPM":
+            try:
+                value = int(float(item.values[0]))
+            except (IndexError, ValueError, OverflowError):
+                return False
+            return -(1 << 15) <= value < (1 << 15)
         if item.key.startswith("X:"):
             # имя freeform-атома mutagen кодирует в latin-1
             try:
@@ -738,7 +750,7 @@ class Mp4Backend(Backend):
                 audio.tags["covr"] = [
                     MP4Cover(
                         picture.data,
-                        imageformat=self.COVER_FORMATS.get(picture.mime, MP4Cover.FORMAT_JPEG),
+                        imageformat=self.COVER_FORMATS[guess_mime(picture.data)],
                     )
                     for _key, picture in sorted(covers.items(), key=lambda pair: (len(pair[0]), pair[0]))
                 ]

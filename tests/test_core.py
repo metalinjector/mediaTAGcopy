@@ -191,6 +191,34 @@ class SameFormatTestCase(BaseCase):
                 self.assertIsNotNone(info)
                 self.assertGreater(info.duration, 0)
 
+    def test_flac_textual_track_number_is_preserved(self):
+        from mutagen.flac import FLAC
+
+        source = make_file(self.dir, "01", "flac")
+        audio = FLAC(source)
+        audio["TRACKNUMBER"] = ["A1"]
+        audio.save()
+        target = make_file(self.dir, "02", "flac")
+
+        copy_tags(source, target, CopyMode.REPLACE_ALL, make_backup=False)
+
+        self.assertEqual(FLAC(target)["TRACKNUMBER"], ["A1"])
+
+    def test_same_format_copy_preserves_multiple_id3_comments(self):
+        from mutagen.id3 import COMM, ID3
+
+        source = make_file(self.dir, "01", "mp3")
+        tags = ID3()
+        tags.add(COMM(encoding=3, lang="eng", desc="", text=["English"]))
+        tags.add(COMM(encoding=3, lang="rus", desc="", text=["Русский"]))
+        tags.save(source)
+        target = make_file(self.dir, "02", "mp3")
+
+        copy_tags(source, target, CopyMode.REPLACE_ALL, make_backup=False)
+
+        comments = {(frame.lang, tuple(frame.text)) for frame in ID3(target).getall("COMM")}
+        self.assertEqual(comments, {("eng", ("English",)), ("rus", ("Русский",))})
+
 
 class CrossFormatTestCase(BaseCase):
     """Перенос тегов между разными форматами."""
@@ -342,6 +370,40 @@ class CrossFormatTestCase(BaseCase):
         self.assertEqual(audio["cpil"], True)
         self.assertEqual(audio["disk"], [(2, 3)])
 
+    def test_mp4_rejects_cover_format_it_cannot_represent(self):
+        from mutagen.id3 import APIC, ID3
+        from mutagen.mp4 import MP4
+
+        source = make_file(self.dir, "01", "mp3")
+        tags = ID3()
+        tags.add(APIC(encoding=3, mime="image/gif", type=3, data=b"GIF89a-invalid"))
+        tags.save(source)
+        target = make_file(self.dir, "02", "m4a")
+
+        plan = build_plan(load_file(source), load_file(target), CopyMode.REPLACE_ALL)
+        self.assertEqual({item.key for item in plan.unsupported}, {"PICTURE"})
+        result = copy_tags(source, target, CopyMode.REPLACE_ALL, make_backup=False)
+
+        self.assertEqual(result.unsupported, 1)
+        self.assertNotIn("covr", MP4(target).tags)
+
+    def test_mp4_marks_non_numeric_bpm_as_unsupported(self):
+        from mutagen.flac import FLAC
+        from mutagen.mp4 import MP4
+
+        source = make_file(self.dir, "01", "flac")
+        audio = FLAC(source)
+        audio["BPM"] = ["fast"]
+        audio.save()
+        target = make_file(self.dir, "02", "m4a")
+
+        plan = build_plan(load_file(source), load_file(target), CopyMode.REPLACE_ALL)
+        self.assertEqual({item.key for item in plan.unsupported}, {"BPM"})
+        result = copy_tags(source, target, CopyMode.REPLACE_ALL, make_backup=False)
+
+        self.assertEqual(result.unsupported, 1)
+        self.assertNotIn("tmpo", MP4(target).tags)
+
 
 class PlanTestCase(BaseCase):
     def test_actions(self):
@@ -439,6 +501,18 @@ class WriteOptionsTestCase(BaseCase):
         source = self.source("mp3")
         with self.assertRaises(TagError):
             copy_tags(source, source, CopyMode.REPLACE_ALL, make_backup=False)
+
+    def test_fill_missing_rejects_stale_plan(self):
+        source = self.source("flac", tags={"title": "Источник"}, cover=None)
+        target = self.target("flac")
+        source_data, target_data = load_file(source), load_file(target)
+        plan = build_plan(source_data, target_data, CopyMode.FILL_MISSING)
+        write_tags(target, "flac", {"title": "Внешнее изменение"})
+
+        with self.assertRaises(TagError):
+            apply_plan(source_data, target_data, plan, make_backup=False)
+
+        self.assertEqual(read_tags(target, "flac")["title"], "Внешнее изменение")
 
     def test_source_file_is_not_modified(self):
         for fmt in FORMATS:

@@ -343,6 +343,14 @@ def apply_plan(
     if target_path.resolve() == Path(source.path).resolve():
         raise TagError("Источник и приёмник — один и тот же файл.")
 
+    if plan.mode is CopyMode.FILL_MISSING:
+        current_items = target.backend.read(target_path)
+        if any(item.key in current_items for item in plan.to_add):
+            raise TagError(
+                "Файл-приёмник изменился после построения плана. "
+                "Обновите его и повторите копирование."
+            )
+
     options = WriteOptions(
         id3_version=id3_version,
         same_format=source.backend.id == target.backend.id,
